@@ -8,6 +8,7 @@
   import '@fontsource/cormorant-garamond/latin-500.css';
   import '../app.css';
   import '../refinement.css';
+  import '../themes.css';
   let { children } = $props();
 </script>
 
