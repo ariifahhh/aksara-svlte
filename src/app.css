@@ -475,3 +475,38 @@ img,svg{max-width:100%}
 .paper .footnotes.saved-list li{grid-template-columns:28px minmax(0,1fr) 34px;align-items:start}
 .paper .saved-list .fn-no{font-size:0;line-height:1;padding-top:10px}.paper .saved-list .fn-no svg{color:#c9922a}
 @media(max-width:700px){.paper .footnotes.saved-list li{grid-template-columns:24px minmax(0,1fr) 34px}}
+.about-mark{display:block;width:clamp(120px,11vw,168px);height:auto;margin:0 0 26px -6px;filter:drop-shadow(0 10px 30px #1fa89b33)}
+@media(max-width:1100px){.about-mark{width:130px}}
+
+/* ---- Hero: buku & pena bulu ---- */
+.scribe{position:relative;justify-self:end;width:min(100%,560px);padding-bottom:6px}
+.scribe-caption{margin:6px 0 0;text-align:center;font:500 clamp(22px,2.2vw,29px)/1.25 var(--serif);color:var(--cream)}
+.scribe-caption em{color:var(--gold)}
+@media(max-width:900px){.scribe{justify-self:center;width:min(100%,460px)}}
+
+/* ---- Navigasi melekat + pil bergerak ---- */
+html{scroll-padding-top:96px}
+.nav-shell{position:sticky;top:0;z-index:60;background:#07172a00;border-bottom:1px solid transparent;transition:background .35s,border-color .35s,backdrop-filter .35s,box-shadow .35s}
+.nav-shell.scrolled{background:#07172ae6;backdrop-filter:blur(14px) saturate(1.2);-webkit-backdrop-filter:blur(14px) saturate(1.2);border-bottom-color:var(--rule);box-shadow:0 10px 30px #0006}
+.nav-shell .navbar{transition:min-height .35s ease;border-bottom-color:var(--rule)}
+.nav-shell.scrolled .navbar{min-height:72px;border-bottom-color:transparent}
+.nav-shell .brand .aksara-logo{transition:width .35s,height .35s}
+.nav-shell.scrolled .brand .aksara-logo{width:42px!important;height:42px!important}
+.navbar nav{position:relative}
+.navbar nav a{position:relative;z-index:1}
+.navbar nav a.nav-active,.navbar nav a.nav-active:hover{background:none!important;border-color:transparent!important;color:var(--gold)}
+.nav-pill{position:absolute;z-index:0;left:0;top:0;bottom:0;border-radius:30px;background:#e8c5801a;border:1px solid #e8c58044;opacity:0;pointer-events:none}
+.nav-pill.on{opacity:1;transition:transform .5s cubic-bezier(.65,0,.2,1),width .5s cubic-bezier(.65,0,.2,1),opacity .3s}
+.motion-paused .nav-pill.on{transition:none}
+:target{scroll-margin-top:96px}
+@media(max-width:600px){.nav-shell.scrolled .navbar{min-height:0}}
+.site{overflow:visible;overflow-x:clip}
+
+/* ---- Tentang: logo di tengah ---- */
+.about{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+.about-main{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;text-align:center;padding-bottom:clamp(8px,2vw,24px)}
+.about-main .about-mark{margin:0 auto 22px;width:clamp(130px,12vw,176px)}
+.about-main h2{max-width:20ch}
+.about-main>p{max-width:560px}
+@media(max-width:1100px){.about{grid-template-columns:1fr 1fr}}
+@media(max-width:640px){.about{grid-template-columns:1fr}.about-main .about-mark{width:120px}}

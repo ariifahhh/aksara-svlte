@@ -15,7 +15,8 @@
     "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
-    "@gradio/client": "2.7.1"
+    "@gradio/client": "2.7.1",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@fontsource-variable/dm-sans": "^5.2.0",
@@ -26,6 +27,7 @@
     "@sveltejs/kit": "3.0.1",
     "@sveltejs/vite-plugin-svelte": "7.3.1",
     "@types/node": "^24.19.1",
+    "@types/three": "^0.187.0",
     "motion": "14.0.0",
     "svelte": "5.57.2",
     "svelte-check": "^4.3.0",
