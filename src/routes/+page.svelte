@@ -4,6 +4,7 @@
   import { animate, inView, stagger } from 'motion';
   import Logo from '#lib/Logo.svelte';
   import Icon from '#lib/Icon.svelte';
+  import Book3D from '#lib/Book3D.svelte';
   import type { Answer, Proverb } from '#lib/types.ts';
 
   let { data } = $props();
@@ -20,6 +21,15 @@
   type HistoryItem = { answer: Answer; settings: typeof asked };
   let history = $state<HistoryItem[]>([]);
   const historyKey = 'aksara-question-history-v1';
+  let historyOpen = $state(false);
+  const HISTORY_PREVIEW = 3;
+  const shownHistory = $derived(historyOpen ? history : history.slice(0, HISTORY_PREVIEW));
+  const guide = [
+    'Taip soalan atau pilih salah satu contoh, kemudian tekan Tanya AKSARA.',
+    'Buka Tetapan Lanjutan untuk memilih peribahasa, Top-k (1–5), glos tepat atau adapter LoRA.',
+    'Baca Jawapan, semak Konteks Diperoleh, atau lihat Log Teknikal untuk laporan backend.',
+    'Respons pertama mungkin mengambil masa lebih lama jika backend belum sedia. Jawapan boleh tersilap; gunakan petikan korpus sebagai rujukan.'
+  ];
   let copied = $state(false);
   let copyNotice = $state('');
   let motionEnabled = $state(true);
@@ -65,7 +75,60 @@
     { icon: 'model', title: 'Qwen + LoRA', text: 'Model bahasa terkini dengan adapter pilihan untuk jawapan Bahasa Melayu.' },
     { icon: 'rag', title: 'Penjanaan Terimbuh Capaian (RAG)', text: 'Retrieval-Augmented Generation: carian maklumat menghubungkan soalan anda dengan petikan korpus sebelum jawapan dijana.' }
   ];
-  const navLinks = [['#utama', 'Utama'], ['#tentang', 'Tentang'], ['#akronim', 'Akronim'], ['#contoh-soalan', 'Contoh Soalan'], ['#koleksi', 'Koleksi']];
+  const navLinks = [['#utama', 'Utama'], ['#tentang', 'Tentang'], ['#akronim', 'Akronim'], ['#soalan-card', 'Contoh Soalan'], ['#koleksi', 'Koleksi']];
+  let navActive = $state(0);
+  let navScrolled = $state(false);
+  let navEl = $state<HTMLElement>();
+  let pill = $state({ x: 0, w: 0, ready: false });
+  let scrolling = false;
+  let scrollAnim: ReturnType<typeof animate> | undefined;
+  const navOffset = () => (document.querySelector('.nav-shell') as HTMLElement | null)?.offsetHeight ?? 80;
+
+  function updateNav() {
+    navScrolled = window.scrollY > 24;
+    if (scrolling) return;
+    const line = navOffset() + window.innerHeight * 0.25;
+    let current = 0;
+    navLinks.forEach(([href], i) => {
+      const target = document.querySelector(href);
+      if (target && target.getBoundingClientRect().top <= line) current = i;
+    });
+    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) current = navLinks.length - 1;
+    navActive = current;
+  }
+
+  function goTo(event: MouseEvent) {
+    const link = (event.target as HTMLElement | null)?.closest?.('a[href^="#"]') as HTMLAnchorElement | null;
+    if (!link || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+    const hash = link.getAttribute('href')!;
+    const target = hash.length > 1 ? document.querySelector<HTMLElement>(hash) : null;
+    if (!target) return;
+    event.preventDefault();
+    const index = navLinks.findIndex(([href]) => href === hash);
+    if (index !== -1) navActive = index;
+    const top = hash === '#utama' ? 0 : Math.max(0, target.getBoundingClientRect().top + window.scrollY - navOffset() - 12);
+    window.history.replaceState(window.history.state, '', hash);
+    scrollAnim?.stop();
+    const html = document.documentElement;
+    const distance = Math.abs(top - window.scrollY);
+    const finish = () => { html.style.scrollBehavior = ''; scrolling = false; target.setAttribute('tabindex', '-1'); target.focus({ preventScroll: true }); updateNav(); };
+    if (!motionEnabled || distance < 4) { html.style.scrollBehavior = 'auto'; window.scrollTo(0, top); finish(); return; }
+    scrolling = true; html.style.scrollBehavior = 'auto';
+    const from = window.scrollY;
+    scrollAnim = animate(0, 1, {
+      duration: Math.min(1.4, 0.55 + distance / 3200), ease: [0.65, 0, 0.2, 1],
+      onUpdate: (v: number) => window.scrollTo(0, from + (top - from) * v)
+    });
+    scrollAnim.finished.then(finish, finish);
+  }
+
+  $effect(() => {
+    if (!mounted || !navEl) return;
+    const link = navEl.querySelectorAll('a')[navActive] as HTMLElement | undefined;
+    if (!link) return;
+    pill = { x: link.offsetLeft, w: link.offsetWidth, ready: true };
+    if (navEl.scrollWidth > navEl.clientWidth) navEl.scrollTo({ left: link.offsetLeft - (navEl.clientWidth - link.offsetWidth) / 2, behavior: 'smooth' });
+  });
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
   let bookIdx = $state(0);
   let bookCache = $state<Record<number, Proverb>>({});
@@ -290,6 +353,7 @@
     const change = () => { if (media.matches) motionEnabled = false; };
     media.addEventListener('change', change);
     mounted = true;
+    updateNav();
     try {
       const saved: unknown = JSON.parse(sessionStorage.getItem(historyKey) ?? '[]');
       if (Array.isArray(saved)) history = saved.filter(isHistoryItem);
@@ -448,7 +512,7 @@
   function openCollection() { collectionDialog.showModal(); }
 </script>
 
-<svelte:window onkeydown={bookKey} />
+<svelte:window onkeydown={bookKey} onclick={goTo} onscroll={updateNav} onresize={updateNav} />
 <svelte:head>
   <title>AKSARA · AI Bahasa & Warisan Melayu</title>
   <meta name="description" content="Terokai makna peribahasa dan warisan Melayu bersama AKSARA, pembantu AI berpandukan korpus warisan." />
@@ -456,15 +520,17 @@
 
 <div class="site" class:motion-paused={!motionEnabled}>
   <a class="skip-link" href="#soalan-card">Terus ke ruang pertanyaan</a>
-  <div class="page">
+  <div class="nav-shell" class:scrolled={navScrolled}><div class="page">
     <header class="navbar" id="utama">
-      <a class="brand" href="#utama" aria-label="AKSARA — halaman utama"><Logo size={56} /><span><strong>AKSARA</strong><small>AI Bahasa &amp; Warisan Melayu</small></span></a>
-      <nav aria-label="Navigasi utama">{#each navLinks as [href, label], i}<a href={href} class:nav-active={i === 0}>{label}</a>{/each}</nav>
+      <a class="brand" href="#utama" aria-label="AKSARA — halaman utama"><Logo size={56} /><span><strong>AKSARA</strong></span></a>
+      <nav aria-label="Navigasi utama" bind:this={navEl}><span class="nav-pill" class:on={pill.ready} style:transform="translateX({pill.x}px)" style:width="{pill.w}px" aria-hidden="true"></span>{#each navLinks as [href, label], i}<a href={href} class:nav-active={navActive === i} aria-current={navActive === i ? 'location' : undefined}>{label}</a>{/each}</nav>
       <div class="nav-actions">
         <button class="motion-toggle" onclick={toggleMotion} aria-label={motionEnabled ? 'Jeda animasi' : 'Hidupkan animasi'} aria-pressed={!motionEnabled}><Icon name={motionEnabled ? 'pause' : 'play'} size={16}/></button>
         <a class="btn-gold" href="#soalan-card">Cuba Sekarang <Icon name="arrow" size={18}/></a>
       </div>
     </header>
+  </div></div>
+  <div class="page">
 
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-text">
@@ -472,20 +538,30 @@
         <p class="lede hero-reveal">Terokai khazanah peribahasa Melayu bersama pembantu AI, dengan jawapan berpandukan korpus warisan kita.</p>
         <div class="hero-buttons hero-reveal"><a class="btn-teal" href="#soalan-card"><Icon name="send" size={20}/> Tanya AKSARA</a><button class="link-btn" onclick={openCollection}>Teroka {data.count.toLocaleString('ms-MY')} peribahasa <Icon name="arrow" size={18}/></button></div>
       </div>
-      <div class="arches hero-reveal" aria-hidden="true">
-        <figure class="arch arch-small"><img src="/art/house.jpg" alt="" /></figure>
-        <figure class="arch arch-big"><img src="/art/mosque.jpg" alt="" /></figure>
-        <span class="seal"><Logo size={92} /></span>
-        <div class="heritage-caption"><p>Tak lapuk dek hujan,<br /><em>tak lekang dek panas.</em></p></div>
+      <div class="scribe hero-reveal" role="img" aria-label="Buku terbuka dan pena bulu yang menulis dengan tangan">
+        <Book3D motion={motionEnabled} />
       </div>
     </section>
   </div>
 
   <div class="batik-band" aria-hidden="true"></div>
 
+  <section class="about-wrap">
+    <div class="page">
+    <section class="about" id="tentang" data-reveal>
+      <div class="about-main"><img class="about-mark" src="/aksara-mark.png" alt="Logo AKSARA" width="352" height="318" /><h2>Bahasa menghubungkan <em>kita dengan warisan.</em></h2><p>AKSARA membantu anda meneroka makna peribahasa dan simpulan bahasa Melayu melalui pencarian korpus dan jawapan AI.</p></div>
+      <ol class="about-list">{#each features as feature}<li><div><h3>{feature.title}</h3><p>{feature.text}</p></div></li>{/each}</ol>
+      <div class="status" role="status" aria-live="polite">
+        <p class="status-line"><i class:live={busy} class:bad={!!error}></i>{busy ? 'Sedang menyediakan jawapan…' : error ? 'Jawapan tidak dapat dijana' : result ? 'Jawapan tersedia' : 'Sedia menerima soalan'}</p>
+        <dl><div><dt>Model</dt><dd>Qwen + LoRA</dd></div><div><dt>Kaedah</dt><dd>Penjanaan Terimbuh Capaian (RAG)<small class="en">Retrieval-Augmented Generation</small></dd></div><div><dt>Sumber</dt><dd>Korpus Warisan Melayu</dd></div>
+          {#if result}<div><dt>Masa respons</dt><dd>{result.latency}</dd></div><div><dt>Top-k</dt><dd>{asked.topK}</dd></div><div><dt>Adapter LoRA</dt><dd>{asked.lora ? 'Diminta (tidak disahkan)' : 'Tidak diminta'}</dd></div>{/if}</dl>
+      </div>
+    </section>
+    </div>
+  </section>
+
   <section class="acro" id="akronim" aria-labelledby="acro-title">
     <div class="page">
-      <p class="kicker">Maksud nama</p>
       <h2 id="acro-title" class="sr-only">AKSARA: Aplikasi Kecerdasan untuk Sumber dan Akses Rujukan Alam Melayu</h2>
       <ol class="acro-row" onmouseenter={() => acroHold = true} onmouseleave={() => acroHold = false}>
         {#each acronym as item, i}
@@ -503,33 +579,31 @@
     </div>
   </section>
 
-  <section class="about-wrap">
-    <div class="page">
-    <section class="about" id="tentang" data-reveal>
-      <div class="about-main"><Logo size={72} /><h2>Bahasa menghubungkan <em>kita dengan warisan.</em></h2><p>AKSARA membantu anda meneroka makna peribahasa dan simpulan bahasa Melayu melalui pencarian korpus dan jawapan AI.</p></div>
-      <ol class="about-list">{#each features as feature}<li><div><h3>{feature.title}</h3><p>{feature.text}</p></div></li>{/each}</ol>
-      <div class="status" role="status" aria-live="polite">
-        <p class="status-line"><i class:live={busy} class:bad={!!error}></i>{busy ? 'Sedang menyediakan jawapan…' : error ? 'Jawapan tidak dapat dijana' : result ? 'Jawapan tersedia' : 'Sedia menerima soalan'}</p>
-        <dl><div><dt>Model</dt><dd>Qwen + LoRA</dd></div><div><dt>Kaedah</dt><dd>Penjanaan Terimbuh Capaian (RAG)<small class="en">Retrieval-Augmented Generation</small></dd></div><div><dt>Sumber</dt><dd>Korpus Warisan Melayu</dd></div>
-          {#if result}<div><dt>Masa respons</dt><dd>{result.latency}</dd></div><div><dt>Top-k</dt><dd>{asked.topK}</dd></div><div><dt>Adapter LoRA</dt><dd>{asked.lora ? 'Diminta (tidak disahkan)' : 'Tidak diminta'}</dd></div>{/if}</dl>
-      </div>
-    </section>
-    </div>
-  </section>
-
   <div class="batik-band" aria-hidden="true"></div>
 
   <section class="paper" id="soalan-card" aria-labelledby="ask-title">
     <div class="page paper-grid">
       <header class="paper-head" data-reveal>
         <h2 id="ask-title">Tanya AKSARA</h2>
+        <section class="guide-box" aria-labelledby="guide-title">
+          <p class="guide-head"><Icon name="doc" size={18}/> Panduan &amp; Dokumentasi</p>
+          <div class="guide-body">
+            <h3 id="guide-title">Meneroka bersama AKSARA</h3>
+            <ol>{#each guide as step}<li>{step}</li>{/each}</ol>
+          </div>
+        </section>
         <aside class="question-history" aria-labelledby="history-title">
           <div class="history-heading"><h3 id="history-title"><Icon name="chat" size={16}/> Soalan terdahulu</h3>{#if history.length}<button type="button" onclick={clearHistory} disabled={busy}>Kosongkan</button>{/if}</div>
           {#if history.length}
-            <ol class="history-list">{#each history as item}<li class:history-active={result === item.answer}>
+            <ol class="history-list" class:expanded={historyOpen}>{#each shownHistory as item}<li class:history-active={result === item.answer}>
               <p class="history-question">{item.answer.question}</p>
               <p class="history-answer">{item.answer.answer}</p>
             </li>{/each}</ol>
+            {#if history.length > HISTORY_PREVIEW}
+              <button type="button" class="history-more" aria-expanded={historyOpen} onclick={() => historyOpen = !historyOpen}>
+                <Icon name="chevron" size={15}/> {historyOpen ? 'Tunjuk kurang' : `Tunjuk semua (${history.length - HISTORY_PREVIEW} lagi)`}
+              </button>
+            {/if}
           {:else}
             <p class="history-empty">Belum ada soalan. Soalan yang sudah dijawab akan muncul di sini.</p>
           {/if}
@@ -684,7 +758,7 @@
   <footer class="footer paper">
     <div class="page">
       <div class="footer-top">
-        <a class="brand" href="#utama"><Logo size={52} /><span><strong>AKSARA</strong><small>AI Bahasa &amp; Warisan Melayu</small></span></a>
+        <a class="brand" href="#utama"><Logo size={52} /><span><strong>AKSARA</strong></span></a>
         <div class="partner-group">
         <p class="partner-label">Dengan kerjasama</p>
         <ul class="partners" aria-label="Rakan kerjasama">
