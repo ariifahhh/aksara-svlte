@@ -1,0 +1,11 @@
+services:
+  aksara:
+    build:
+      context: .
+      args:
+        AKSARA_ORIGIN: ${AKSARA_ORIGIN:-http://localhost:3000}
+    ports:
+      - "3000:7860"
+    environment:
+      AKSARA_SPACE: Warisan2026/QA_Proverbs
+    restart: unless-stopped
