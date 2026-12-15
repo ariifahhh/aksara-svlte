@@ -1,0 +1,18 @@
+/* Tema: cerah & gelap. Penapis invert+hue-rotate ialah songsangan dirinya, jadi warna "pra-penapis" di bawah dipilih supaya hasilnya betul. */
+html[data-theme=gelap] :is(.letters button,.bubble.ask,.side .status,.side .settings,.mic-btn,.type-suggest,.book-filter,.shelf-card,.question-history){background:#c5def6}
+html[data-theme=gelap] :is(.letters button:hover:not(:disabled),.bf-group button:hover){background:#a3cceb}
+html[data-theme=gelap] :is(.bf-group button,.history-list li,.paper-card,.settings-gear){background:#b7d6f3}
+html[data-theme=gelap] :is(.paper,.book-section){background:#d4e7fb}
+html[data-theme=gelap] .leaf-page{background:#c5def6}
+html[data-theme=gelap] .leaf-page.left{background:linear-gradient(90deg,#c5def6 82%,#bfd8ee)}
+html[data-theme=gelap] .leaf-page.right{background:linear-gradient(270deg,#c5def6 82%,#bfd8ee)}
+html[data-theme=gelap] select{background:#b7d6f3}
+html[data-theme=gelap] .book{background:transparent}
+html[data-theme=gelap] .letters button.on,html[data-theme=gelap] .bf-group button.on,html[data-theme=gelap] .fb-btn.on{color:#000}
+html[data-theme=gelap] .footer.paper{background:var(--bg)}
+html[data-theme=cerah] .dark-zone{background:#241800}
+html[data-theme=cerah] .nav-shell.scrolled{background:#241900e6}
+html[data-theme=cerah] .btn-gold{color:#1b1000}
+html[data-theme=cerah] .display-menu{background:#1c1200}
+html[data-theme=cerah] .seg button.on{color:#dcecff}
+html[data-theme=cerah] .daily{background:linear-gradient(100deg,#9c5a0014,transparent 70%)}

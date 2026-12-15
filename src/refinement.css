@@ -201,3 +201,4 @@
 .history-list:not(.expanded) { max-height: none; overflow: visible; }
 .guide-body ol { list-style: decimal; }
 .guide-head { display: flex; align-items: center; gap: 10px; margin: 0; padding: 14px 18px; font: 600 13.5px var(--sans); color: var(--teal-d); }
+.acro-sentence { text-align: center; text-wrap: balance; }

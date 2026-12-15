@@ -30,5 +30,8 @@
   {:else if name === 'download'}<path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/>
   {:else if name === 'print'}<path d="M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7Z"/>
   {:else if name === 'link'}<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>
+  {:else if name === 'thumbup'}<path d="M7 11v9H4v-9ZM7 11l4-7c1.5 0 2.5 1.2 2.2 2.7L12.8 9H19a2 2 0 0 1 2 2.4l-1.3 6.2A2 2 0 0 1 17.8 19H7"/>
+  {:else if name === 'thumbdown'}<path d="M7 13V4H4v9ZM7 13l4 7c1.5 0 2.5-1.2 2.2-2.7L12.8 15H19a2 2 0 0 0 2-2.4l-1.3-6.2A2 2 0 0 0 17.8 5H7"/>
+  {:else if name === 'type'}<path d="M3 19 8.5 5 14 19M5.2 14h6.6M15 19l3-8 3 8M16.1 17h3.8"/>
   {/if}
 </svg>

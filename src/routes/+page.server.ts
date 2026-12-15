@@ -1,4 +1,4 @@
-import { corpus, featured, searchCorpus } from '#lib/server/corpus.ts';
+import { corpus, featured, searchCorpus, dailyProverb } from '#lib/server/corpus.ts';
 
 const letters: Record<string, number> = {};
 corpus.forEach((entry, index) => {
@@ -7,5 +7,5 @@ corpus.forEach((entry, index) => {
 });
 
 export function load() {
-  return { count: corpus.length, featured, collection: searchCorpus(''), letters };
+  return { count: corpus.length, featured, collection: searchCorpus(''), letters, daily: dailyProverb() };
 }

@@ -21,6 +21,9 @@
   type HistoryItem = { answer: Answer; settings: typeof asked };
   let history = $state<HistoryItem[]>([]);
   const historyKey = 'aksara-question-history-v1';
+  let theme = $state<'klasik' | 'cerah' | 'gelap'>('klasik');
+  let textScale = $state(1);
+  let displayOpen = $state(false);
   let historyOpen = $state(false);
   const HISTORY_PREVIEW = 3;
   const shownHistory = $derived(historyOpen ? history : history.slice(0, HISTORY_PREVIEW));
@@ -61,7 +64,7 @@
     { l: 'S', rest: 'umber', note: 'bersandar pada korpus warisan' },
     { l: 'A', rest: 'kses', note: 'capaian pantas kepada makna' },
     { l: 'R', rest: 'ujukan', note: 'petikan sumber untuk disemak' },
-    { l: 'A', rest: 'lam', note: 'dunia dan adat orang Melayu' }
+    { l: 'A', rest: 'lam Melayu', note: 'dunia dan adat orang Melayu' }
   ];
   const sentence = [
     { t: 'Aplikasi', i: 0 }, { t: 'Kecerdasan', i: 1 }, { t: 'untuk' }, { t: 'Sumber', i: 2 }, { t: 'dan' },
@@ -137,15 +140,15 @@
   let leafEl = $state<HTMLElement>();
   const loadedChunks = new Set<number>();
   /* ---------- Simpanan (bookmarks) ---------- */
-  type Saved = { title: string; text: string };
+  type Saved = { title: string; text: string; kind?: 'entry' | 'answer' };
   const savedKey = 'aksara-saved-v1';
   let saved = $state<Saved[]>([]);
   let savedNotice = $state('');
   const norm = (value: string) => value.toLocaleLowerCase('ms').trim();
   const isSaved = (title: string) => saved.some(item => norm(item.title) === norm(title));
   function persistSaved() { try { localStorage.setItem(savedKey, JSON.stringify(saved)); } catch { /* storage blocked */ } }
-  function toggleSave(title: string, text: string) {
-    saved = isSaved(title) ? saved.filter(item => norm(item.title) !== norm(title)) : [{ title, text }, ...saved];
+  function toggleSave(title: string, text: string, kind: 'entry' | 'answer' = 'entry') {
+    saved = isSaved(title) ? saved.filter(item => norm(item.title) !== norm(title)) : [{ title, text, kind }, ...saved];
     persistSaved();
   }
   const savedAsText = () => saved.map(item => `${item.title}\n${item.text}`).join('\n\n') + '\n\nAKSARA · Warisan Melayu';
@@ -295,20 +298,78 @@
     try { await navigator.clipboard.writeText(linkFor(poster.q)); shareNotice = 'Pautan disalin.'; } catch { shareNotice = linkFor(poster.q); }
   }
 
+  /* ---------- Penapis buku ---------- */
+  let bookTab = $state<'all' | 'saved'>('all');
+  let fq = $state('');
+  let fscope = $state<'all' | 'proverb' | 'meaning'>('all');
+  let flen = $state<'' | 'short' | 'mid' | 'long'>('');
+  let viewTotal = $state(untrack(() => data.count));
+  let viewLetters = $state<Record<string, number>>(untrack(() => ({ ...data.letters })));
+  let viewVersion = 0;
+  let filterTimer: ReturnType<typeof setTimeout>;
+  const filtersActive = $derived(!!fq.trim() || !!flen);
+  const filterQS = () => `q=${encodeURIComponent(fq.trim().slice(0, 100))}&field=${fscope}&len=${flen}`;
+
+  function onFilter() { clearTimeout(filterTimer); filterTimer = setTimeout(applyFilters, 260); }
+  async function applyFilters() {
+    if (flipping) { filterTimer = setTimeout(applyFilters, 200); return; }
+    const version = ++viewVersion;
+    loadedChunks.clear(); bookCache = {}; bookIdx = 0;
+    if (!filtersActive) {
+      data.collection.entries.forEach((entry, i) => { bookCache[i] = entry; });
+      loadedChunks.add(0); viewTotal = data.count; viewLetters = { ...data.letters }; return;
+    }
+    bookBusy = true;
+    try {
+      const response = await fetch(`/api/collection?${filterQS()}&offset=0`);
+      if (!response.ok) throw new Error('filter');
+      const body = await response.json();
+      if (version !== viewVersion) return;
+      body.entries.forEach((entry: Proverb, i: number) => { bookCache[i] = entry; });
+      loadedChunks.add(0); viewTotal = body.total; viewLetters = body.starts;
+    } catch { /* keep the previous view */ } finally { if (version === viewVersion) bookBusy = false; }
+  }
+  function setScope(value: typeof fscope) { fscope = value; if (fq.trim()) applyFilters(); }
+  function setLen(value: typeof flen) { flen = value; applyFilters(); }
+  function resetFilters() { fq = ''; fscope = 'all'; flen = ''; clearTimeout(filterTimer); applyFilters(); }
+
+  const dailyDate = new Date(untrack(() => data.daily.date) + 'T12:00:00Z').toLocaleDateString('ms-MY', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+  const dailyQuestion = untrack(() => `Apakah maksud peribahasa ${data.daily.proverb.toLowerCase()}?`);
+
+  /* ---------- Maklum balas jawapan ---------- */
+  let fb = $state({ vote: '' as '' | 'up' | 'down', noteOpen: false, note: '', sent: false, busy: false, error: '' });
+  async function sendFeedback(vote: 'up' | 'down') {
+    if (!result || fb.busy || fb.sent) return;
+    fb.vote = vote; fb.error = '';
+    if (vote === 'down' && !fb.noteOpen) { fb.noteOpen = true; return; }
+    fb.busy = true;
+    try {
+      const response = await fetch('/api/feedback', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ vote, note: vote === 'down' ? fb.note : '', question: result.question, answer: result.answer, sources: result.sources.slice(0, 3).map(source => source.proverb), topK: asked.topK, lora: asked.lora, extraction: asked.extraction })
+      });
+      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'Maklum balas belum dapat dihantar.');
+      fb.sent = true;
+    } catch (cause) { fb.error = cause instanceof Error ? cause.message : 'Maklum balas belum dapat dihantar.'; }
+    finally { fb.busy = false; }
+  }
+
   const bookLeft = $derived(bookCache[bookIdx]);
   const bookRight = $derived(bookCache[bookIdx + 1]);
-  const bookThird = $derived(Math.min(2, Math.floor((bookIdx / Math.max(1, data.count)) * 3)));
+  const bookThird = $derived(Math.min(2, Math.floor((bookIdx / Math.max(1, viewTotal)) * 3)));
   const activeLetter = $derived(bookLeft?.proverb.charAt(0).toLocaleUpperCase('ms') ?? '');
 
   async function ensureEntry(index: number) {
-    if (index < 0 || index >= data.count) return;
+    if (index < 0 || index >= viewTotal) return;
     const chunk = Math.floor(index / 24) * 24;
     if (loadedChunks.has(chunk)) return;
     loadedChunks.add(chunk);
+    const version = viewVersion;
     try {
-      const response = await fetch(`/api/collection?q=&offset=${chunk}`);
+      const response = await fetch(`/api/collection?${filterQS()}&offset=${chunk}`);
       if (!response.ok) throw new Error('chunk');
       const body = await response.json();
+      if (version !== viewVersion) return;
       body.entries.forEach((entry: Proverb, i: number) => { bookCache[chunk + i] = entry; });
     } catch { loadedChunks.delete(chunk); throw new Error('Halaman buku belum dapat dimuatkan.'); }
   }
@@ -316,7 +377,7 @@
   async function turn(dir: 'next' | 'prev', to?: number) {
     if (flipping || bookBusy) return;
     const target = to ?? bookIdx + (dir === 'next' ? 2 : -2);
-    if (target < 0 || target >= data.count || target === bookIdx) return;
+    if (target < 0 || target >= viewTotal || target === bookIdx) return;
     bookBusy = true;
     try { await Promise.all([ensureEntry(target), ensureEntry(target + 1)]); } catch { bookBusy = false; return; }
     const small = window.matchMedia('(max-width: 760px)').matches;
@@ -331,7 +392,7 @@
   }
 
   function goLetter(letter: string) {
-    const offset = data.letters[letter];
+    const offset = viewLetters[letter];
     if (offset === undefined) return;
     turn('next', Math.floor(offset / 2) * 2);
   }
@@ -355,6 +416,11 @@
     mounted = true;
     updateNav();
     try {
+      const savedTheme = localStorage.getItem('aksara-theme'); const savedScale = parseFloat(localStorage.getItem('aksara-scale') ?? '');
+      if (savedTheme === 'cerah' || savedTheme === 'gelap') theme = savedTheme;
+      if (savedScale >= 0.9 && savedScale <= 1.25) textScale = savedScale;
+    } catch { /* optional */ }
+    try {
       const saved: unknown = JSON.parse(sessionStorage.getItem(historyKey) ?? '[]');
       if (Array.isArray(saved)) history = saved.filter(isHistoryItem);
     } catch { /* History is optional when browser storage is unavailable. */ }
@@ -369,7 +435,7 @@
       tick().then(() => { document.getElementById('soalan-card')?.scrollIntoView({ behavior: 'instant', block: 'start' }); ask(); });
     }
     return () => {
-      clearTimeout(suggestTimer); abortSuggest?.abort(); recognition?.abort?.(); window.speechSynthesis?.cancel();
+      clearTimeout(suggestTimer); clearTimeout(filterTimer); abortSuggest?.abort(); recognition?.abort?.(); window.speechSynthesis?.cancel();
       media.removeEventListener('change', change);
       clearTimeout(searchTimer); clearTimeout(copyTimer);
       abortSearch?.abort(); abortAnswer?.abort();
@@ -395,6 +461,20 @@
       running.push(animate(element.querySelectorAll('.acro-word, .acro-rule'), { opacity: [0, 1], y: [14, 0] }, { duration: 0.7, delay: stagger(0.13, { startDelay: 0.5 }), ease: [0.16, 1, 0.3, 1] }));
     }, { margin: '0px 0px -80px 0px' });
     return () => { clearInterval(timer); stop(); running.forEach((animation) => animation.complete()); };
+  });
+
+  $effect(() => {
+    if (!mounted) return;
+    document.documentElement.dataset.theme = theme === 'klasik' ? '' : theme;
+    document.documentElement.style.setProperty('--ts', String(textScale));
+    try { localStorage.setItem('aksara-theme', theme); localStorage.setItem('aksara-scale', String(textScale)); } catch { /* optional */ }
+  });
+  $effect(() => {
+    if (!displayOpen) return;
+    const close = (event: Event) => { if (!(event.target as HTMLElement).closest?.('.display-wrap')) displayOpen = false; };
+    const esc = (event: KeyboardEvent) => { if (event.key === 'Escape') displayOpen = false; };
+    window.addEventListener('pointerdown', close); window.addEventListener('keydown', esc);
+    return () => { window.removeEventListener('pointerdown', close); window.removeEventListener('keydown', esc); };
   });
 
   function toggleMotion() {
@@ -430,7 +510,7 @@
     const suggestionIndex = sampleQuestions.findIndex(proverb =>
       `Apakah maksud peribahasa ${proverb.toLowerCase()}?`.toLocaleLowerCase('ms') === question.trim().toLocaleLowerCase('ms')
     );
-    asked = { topK, lora, extraction }; error = ''; result = null; busy = true; elapsed = 0; tab = 'answer'; copyNotice = '';
+    asked = { topK, lora, extraction }; error = ''; result = null; busy = true; elapsed = 0; tab = 'answer'; copyNotice = ''; fb = { vote: '', noteOpen: false, note: '', sent: false, busy: false, error: '' };
     const start = Date.now();
     const interval = setInterval(() => { elapsed = Math.floor((Date.now() - start) / 1000); }, 1000);
     abortAnswer = new AbortController();
@@ -520,23 +600,46 @@
 
 <div class="site" class:motion-paused={!motionEnabled}>
   <a class="skip-link" href="#soalan-card">Terus ke ruang pertanyaan</a>
-  <div class="nav-shell" class:scrolled={navScrolled}><div class="page">
+  <div class="nav-shell dark-zone" class:scrolled={navScrolled}><div class="page">
     <header class="navbar" id="utama">
       <a class="brand" href="#utama" aria-label="AKSARA — halaman utama"><Logo size={56} /><span><strong>AKSARA</strong></span></a>
       <nav aria-label="Navigasi utama" bind:this={navEl}><span class="nav-pill" class:on={pill.ready} style:transform="translateX({pill.x}px)" style:width="{pill.w}px" aria-hidden="true"></span>{#each navLinks as [href, label], i}<a href={href} class:nav-active={navActive === i} aria-current={navActive === i ? 'location' : undefined}>{label}</a>{/each}</nav>
       <div class="nav-actions">
+        <div class="display-wrap">
+          <button class="display-btn" onclick={() => displayOpen = !displayOpen} aria-expanded={displayOpen} aria-controls="display-menu" aria-label="Paparan dan saiz tulisan"><Icon name="type" size={18}/></button>
+          {#if displayOpen}
+            <div class="display-menu" id="display-menu" role="dialog" aria-label="Paparan dan saiz tulisan">
+              <h3>Paparan</h3>
+              <div class="seg" role="group" aria-label="Tema">{#each [['klasik', 'Klasik'], ['cerah', 'Cerah'], ['gelap', 'Gelap']] as [id, label]}<button type="button" class:on={theme === id} aria-pressed={theme === id} onclick={() => theme = id as typeof theme}>{label}</button>{/each}</div>
+              <h3>Saiz tulisan</h3>
+              <div class="seg" role="group" aria-label="Saiz tulisan">{#each [[0.92, 'Kecil'], [1, 'Biasa'], [1.1, 'Besar'], [1.2, 'Lebih besar']] as [value, label]}<button type="button" class:on={textScale === value} aria-pressed={textScale === value} onclick={() => textScale = value as number}>{label}</button>{/each}</div>
+              <p class="display-note">Pilihan anda disimpan dalam pelayar ini.</p>
+            </div>
+          {/if}
+        </div>
         <button class="motion-toggle" onclick={toggleMotion} aria-label={motionEnabled ? 'Jeda animasi' : 'Hidupkan animasi'} aria-pressed={!motionEnabled}><Icon name={motionEnabled ? 'pause' : 'play'} size={16}/></button>
         <a class="btn-gold" href="#soalan-card">Cuba Sekarang <Icon name="arrow" size={18}/></a>
       </div>
     </header>
   </div></div>
-  <div class="page">
+  <div class="page dark-zone">
 
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-text">
         <h1 id="hero-title" class="hero-reveal">Setiap kata,<br />sebuah <em>warisan.</em></h1>
         <p class="lede hero-reveal">Terokai khazanah peribahasa Melayu bersama pembantu AI, dengan jawapan berpandukan korpus warisan kita.</p>
         <div class="hero-buttons hero-reveal"><a class="btn-teal" href="#soalan-card"><Icon name="send" size={20}/> Tanya AKSARA</a><button class="link-btn" onclick={openCollection}>Teroka {data.count.toLocaleString('ms-MY')} peribahasa <Icon name="arrow" size={18}/></button></div>
+        <aside class="daily hero-reveal" aria-labelledby="daily-title">
+          <p class="daily-kicker" id="daily-title"><Icon name="bulb" size={16}/> Peribahasa hari ini <time datetime={data.daily.date}>{dailyDate}</time></p>
+          <p class="daily-proverb">{data.daily.proverb}</p>
+          <p class="daily-meaning">{data.daily.meaning}</p>
+          <div class="daily-actions">
+            <button type="button" class="tool" class:fav={isSaved(data.daily.proverb)} aria-pressed={isSaved(data.daily.proverb)} aria-label={isSaved(data.daily.proverb) ? 'Buang peribahasa hari ini daripada simpanan' : 'Simpan peribahasa hari ini'} onclick={() => toggleSave(data.daily.proverb, data.daily.meaning)}><Icon name={isSaved(data.daily.proverb) ? 'starfill' : 'star'} size={18}/></button>
+            <button type="button" class="tool" aria-label="Dengar peribahasa hari ini" onclick={() => speak('daily', `${data.daily.proverb}. Maksud: ${data.daily.meaning}`)}><Icon name={speakingKey === 'daily' ? 'pause' : 'speaker'} size={18}/></button>
+            <button type="button" class="link-btn" onclick={() => openPoster(data.daily.proverb, data.daily.meaning, dailyQuestion)}><Icon name="share" size={16}/> Kongsi kad</button>
+            <button type="button" class="link-btn" onclick={() => choose(data.daily.proverb)}>Tanya AKSARA <Icon name="arrow" size={16}/></button>
+          </div>
+        </aside>
       </div>
       <div class="scribe hero-reveal" role="img" aria-label="Buku terbuka dan pena bulu yang menulis dengan tangan">
         <Book3D motion={motionEnabled} />
@@ -546,7 +649,7 @@
 
   <div class="batik-band" aria-hidden="true"></div>
 
-  <section class="about-wrap">
+  <section class="about-wrap dark-zone">
     <div class="page">
     <section class="about" id="tentang" data-reveal>
       <div class="about-main"><img class="about-mark" src="/aksara-mark.png" alt="Logo AKSARA" width="352" height="318" /><h2>Bahasa menghubungkan <em>kita dengan warisan.</em></h2><p>AKSARA membantu anda meneroka makna peribahasa dan simpulan bahasa Melayu melalui pencarian korpus dan jawapan AI.</p></div>
@@ -560,7 +663,7 @@
     </div>
   </section>
 
-  <section class="acro" id="akronim" aria-labelledby="acro-title">
+  <section class="acro dark-zone" id="akronim" aria-labelledby="acro-title">
     <div class="page">
       <h2 id="acro-title" class="sr-only">AKSARA: Aplikasi Kecerdasan untuk Sumber dan Akses Rujukan Alam Melayu</h2>
       <ol class="acro-row" onmouseenter={() => acroHold = true} onmouseleave={() => acroHold = false}>
@@ -655,11 +758,28 @@
               <h3>{result.answer}</h3>
               <div class="def-foot"><span>Berpandukan korpus peribahasa Melayu. Semak petikan dalam tab Konteks diperoleh. <span class="copy-notice" role="status">{copyNotice}</span></span>
                 <div class="act-row">
-                  <button class="link-btn" class:fav={isSaved(result.question)} aria-pressed={isSaved(result.question)} onclick={() => result && toggleSave(result.question, result.answer)}><Icon name={isSaved(result.question) ? 'starfill' : 'star'} size={16}/> {isSaved(result.question) ? 'Disimpan' : 'Simpan'}</button>
+                  <button class="link-btn" class:fav={isSaved(result.question)} aria-pressed={isSaved(result.question)} onclick={() => result && toggleSave(result.question, result.answer, 'answer')}><Icon name={isSaved(result.question) ? 'starfill' : 'star'} size={16}/> {isSaved(result.question) ? 'Disimpan' : 'Simpan'}</button>
                   <button class="link-btn" onclick={() => result && speak('answer', result.answer)}><Icon name={speakingKey === 'answer' ? 'pause' : 'speaker'} size={16}/> {speakingKey === 'answer' ? 'Henti' : 'Dengar'}</button>
                   <button class="link-btn" onclick={() => result && openPoster(result.question, result.answer, result.question)}><Icon name="share" size={16}/> Kongsi</button>
                   <button class="link-btn" onclick={copyAnswer}><Icon name={copied ? 'check' : 'copy'} size={16}/> {copied ? 'Disalin' : 'Salin'}</button>
                 </div></div>
+              <div class="feedback" role="group" aria-label="Maklum balas jawapan">
+                {#if fb.sent}
+                  <p class="fb-thanks" role="status"><Icon name="check" size={16}/> Terima kasih. Maklum balas anda membantu pasukan memperbaiki AKSARA.</p>
+                {:else}
+                  <span class="fb-q">Adakah jawapan ini membantu?</span>
+                  <button type="button" class="fb-btn" class:on={fb.vote === 'up'} aria-pressed={fb.vote === 'up'} disabled={fb.busy} onclick={() => sendFeedback('up')} aria-label="Ya, membantu"><Icon name="thumbup" size={18}/></button>
+                  <button type="button" class="fb-btn" class:on={fb.vote === 'down'} aria-pressed={fb.vote === 'down'} disabled={fb.busy} onclick={() => sendFeedback('down')} aria-label="Tidak membantu"><Icon name="thumbdown" size={18}/></button>
+                  {#if fb.noteOpen}
+                    <form class="fb-note" onsubmit={(e) => { e.preventDefault(); sendFeedback('down'); }}>
+                      <label class="sr-only" for="fb-note">Apa yang tidak betul? (pilihan)</label>
+                      <input id="fb-note" bind:value={fb.note} maxlength="300" placeholder="Apa yang tidak betul? (pilihan)" />
+                      <button type="submit" class="link-btn" disabled={fb.busy}>{fb.busy ? 'Menghantar…' : 'Hantar'}</button>
+                    </form>
+                  {/if}
+                  {#if fb.error}<p class="fb-error" role="alert">{fb.error}</p>{/if}
+                {/if}
+              </div>
             </div>
           {:else}
             <p class="placeholder">Jawapan akan tercatat di sini, seperti entri dalam sebuah kamus.</p>
@@ -726,30 +846,70 @@
           </div>
           <button class="entry-ask" onclick={() => choose(entry.proverb)} tabindex={flipping ? -1 : 0}>Tanya AKSARA tentang ini <Icon name="arrow" size={16}/></button>
           <span class="folio-no">{(n + 1).toLocaleString('ms-MY')}</span>
-        {:else}<p class="entry-label">Memuatkan…</p>{/if}
+        {:else if n >= viewTotal}<p class="entry-label" aria-hidden="true">&nbsp;</p>{:else}<p class="entry-label">Memuatkan…</p>{/if}
       {/snippet}
 
-      <div class="book" role="group" aria-roledescription="buku" aria-label="Jelajah korpus peribahasa" data-reveal>
-        <div class="spread" aria-live="polite">
-          <article class="leaf-page left">{@render leaf(flipping?.dir === 'prev' ? bookCache[flipping.target] : bookLeft, flipping?.dir === 'prev' ? flipping.target : bookIdx)}</article>
-          <article class="leaf-page right">{@render leaf(flipping?.dir === 'next' ? bookCache[flipping.target + 1] : bookRight, flipping?.dir === 'next' ? flipping.target + 1 : bookIdx + 1)}</article>
+      <div class="book-tabs" role="tablist" aria-label="Paparan korpus" data-reveal>
+        <button role="tab" aria-selected={bookTab === 'all'} class:active={bookTab === 'all'} onclick={() => bookTab = 'all'}>Semua peribahasa</button>
+        <button role="tab" aria-selected={bookTab === 'saved'} class:active={bookTab === 'saved'} onclick={() => bookTab = 'saved'}><Icon name={saved.length ? 'starfill' : 'star'} size={15}/> Simpanan saya{#if saved.length}<sup>{saved.length}</sup>{/if}</button>
+      </div>
+
+      {#if bookTab === 'saved'}
+        <div class="saved-shelf" role="tabpanel">
+          {#if saved.length}
+            <div class="saved-tools"><span>{saved.length} simpanan <span class="copy-notice" role="status">{savedNotice}</span></span><div class="act-row"><button class="link-btn" onclick={copySaved}><Icon name="copy" size={16}/> Salin semua</button><button class="link-btn" onclick={printSaved}><Icon name="print" size={16}/> Cetak</button></div></div>
+            <ul class="shelf-grid">{#each saved as item, i}
+              <li class="shelf-card">
+                <h3>{item.title}</h3><p>{item.text}</p>
+                <div class="shelf-actions">
+                  <button class="tool" aria-label={`Dengar ${item.title}`} onclick={() => speak(`s${i}`, `${item.title}. ${item.text}`)}><Icon name={speakingKey === `s${i}` ? 'pause' : 'speaker'} size={18}/></button>
+                  <button class="tool" aria-label={`Kongsi ${item.title}`} onclick={() => openPoster(item.title, item.text, item.kind === 'answer' ? item.title : `Apakah maksud peribahasa ${item.title.toLowerCase()}?`)}><Icon name="share" size={18}/></button>
+                  <button class="tool" aria-label={`Buang ${item.title}`} onclick={() => toggleSave(item.title, item.text)}><Icon name="close" size={18}/></button>
+                  <button class="entry-ask" onclick={() => item.kind === 'answer' ? (question = item.title, document.getElementById('soalan-card')?.scrollIntoView({ behavior: 'smooth' })) : choose(item.title)}>Tanya AKSARA <Icon name="arrow" size={16}/></button>
+                </div>
+              </li>{/each}</ul>
+          {:else}
+            <p class="shelf-empty">Belum ada simpanan. Tekan bintang <Icon name="star" size={16}/> pada mana-mana entri buku atau jawapan untuk menyimpannya di sini. Simpanan kekal dalam pelayar anda.</p>
+          {/if}
         </div>
-        <div class="spine" aria-hidden="true"></div>
-        {#if flipping}
-          <div class="turning {flipping.dir}" bind:this={leafEl} aria-hidden="true">
-            <article class="leaf-page face front" class:left={flipping.dir === 'prev'} class:right={flipping.dir === 'next'}>{@render leaf(flipping.dir === 'next' ? bookRight : bookLeft, flipping.dir === 'next' ? bookIdx + 1 : bookIdx)}</article>
-            <article class="leaf-page face back" class:left={flipping.dir === 'next'} class:right={flipping.dir === 'prev'}>{@render leaf(flipping.dir === 'next' ? bookCache[flipping.target] : bookCache[flipping.target + 1], flipping.dir === 'next' ? flipping.target : flipping.target + 1)}</article>
+      {:else}
+        <form class="book-filter" onsubmit={(e) => e.preventDefault()} role="search" aria-label="Tapis buku" data-reveal>
+          <label class="bf-search"><Icon name="search" size={18}/><span class="sr-only">Cari perkataan dalam buku</span><input type="search" placeholder="Cari perkataan dalam buku…" bind:value={fq} oninput={onFilter} maxlength="100" /></label>
+          <div class="bf-group" role="group" aria-label="Cari dalam"><span>Dalam</span>
+            {#each [['all', 'Semua'], ['proverb', 'Peribahasa'], ['meaning', 'Maksud']] as [id, label]}<button type="button" class:on={fscope === id} aria-pressed={fscope === id} onclick={() => setScope(id as typeof fscope)}>{label}</button>{/each}
           </div>
+          <div class="bf-group" role="group" aria-label="Panjang peribahasa"><span>Panjang</span>
+            {#each [['', 'Semua'], ['short', 'Pendek · 1–2 patah'], ['mid', 'Sederhana · 3–4'], ['long', 'Panjang · 5+']] as [id, label]}<button type="button" class:on={flen === id} aria-pressed={flen === id} onclick={() => setLen(id as typeof flen)}>{label}</button>{/each}
+          </div>
+          {#if filtersActive}<p class="bf-result" role="status"><b>{viewTotal.toLocaleString('ms-MY')}</b> padanan{#if bookBusy} · mencari…{/if} <button type="button" onclick={resetFilters}>Set semula</button></p>{/if}
+        </form>
+
+        {#if filtersActive && viewTotal === 0 && !bookBusy}
+          <p class="shelf-empty">Tiada padanan. Cuba perkataan lain, atau tukar panjang dan skop carian.</p>
+        {:else}
+      <div class="book" role="group" aria-roledescription="buku" aria-label="Jelajah korpus peribahasa" data-reveal>
+          <div class="spread" aria-live="polite">
+            <article class="leaf-page left">{@render leaf(flipping?.dir === 'prev' ? bookCache[flipping.target] : bookLeft, flipping?.dir === 'prev' ? flipping.target : bookIdx)}</article>
+            <article class="leaf-page right">{@render leaf(flipping?.dir === 'next' ? bookCache[flipping.target + 1] : bookRight, flipping?.dir === 'next' ? flipping.target + 1 : bookIdx + 1)}</article>
+          </div>
+          <div class="spine" aria-hidden="true"></div>
+          {#if flipping}
+            <div class="turning {flipping.dir}" bind:this={leafEl} aria-hidden="true">
+              <article class="leaf-page face front" class:left={flipping.dir === 'prev'} class:right={flipping.dir === 'next'}>{@render leaf(flipping.dir === 'next' ? bookRight : bookLeft, flipping.dir === 'next' ? bookIdx + 1 : bookIdx)}</article>
+              <article class="leaf-page face back" class:left={flipping.dir === 'next'} class:right={flipping.dir === 'prev'}>{@render leaf(flipping.dir === 'next' ? bookCache[flipping.target] : bookCache[flipping.target + 1], flipping.dir === 'next' ? flipping.target : flipping.target + 1)}</article>
+            </div>
+          {/if}
+        </div>
+
+        <div class="book-controls">
+          <button class="book-btn" onclick={() => turn('prev')} disabled={bookIdx === 0 || !!flipping || bookBusy}>← Sebelum</button>
+          <div class="book-progress"><span class="dots" aria-hidden="true">{#each [0, 1, 2] as dot}<i class:on={bookThird === dot}></i>{/each}</span><span>Muka surat {(bookIdx + 1).toLocaleString('ms-MY')}–{Math.min(bookIdx + 2, viewTotal).toLocaleString('ms-MY')} daripada {viewTotal.toLocaleString('ms-MY')}</span></div>
+          <button class="book-btn solid" onclick={() => turn('next')} disabled={bookIdx + 2 >= viewTotal || !!flipping || bookBusy}>Seterusnya →</button>
+        </div>
+
+        <div class="letters" role="group" aria-label="Lompat mengikut huruf">{#each alphabet as letter}<button class:on={activeLetter === letter} disabled={viewLetters[letter] === undefined || !!flipping || bookBusy} onclick={() => goLetter(letter)} aria-label={`Lompat ke huruf ${letter}`}>{letter}</button>{/each}</div>
         {/if}
-      </div>
-
-      <div class="book-controls">
-        <button class="book-btn" onclick={() => turn('prev')} disabled={bookIdx === 0 || !!flipping || bookBusy}>← Sebelum</button>
-        <div class="book-progress"><span class="dots" aria-hidden="true">{#each [0, 1, 2] as dot}<i class:on={bookThird === dot}></i>{/each}</span><span>Muka surat {(bookIdx + 1).toLocaleString('ms-MY')}–{Math.min(bookIdx + 2, data.count).toLocaleString('ms-MY')} daripada {data.count.toLocaleString('ms-MY')}</span></div>
-        <button class="book-btn solid" onclick={() => turn('next')} disabled={bookIdx + 2 >= data.count || !!flipping || bookBusy}>Seterusnya →</button>
-      </div>
-
-      <div class="letters" role="group" aria-label="Lompat mengikut huruf">{#each alphabet as letter}<button class:on={activeLetter === letter} disabled={data.letters[letter] === undefined || !!flipping || bookBusy} onclick={() => goLetter(letter)} aria-label={`Lompat ke huruf ${letter}`}>{letter}</button>{/each}</div>
+      {/if}
     </div>
   </section>
 

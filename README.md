@@ -37,6 +37,23 @@ UI baharu tidak menjalankan Python, Qwen, FAISS atau model setempat. Ia mengguna
 
 Respons backend mempunyai lima nilai: soalan, konteks, jawapan, latensi, log model. Aplikasi mengekalkan susunan sumber dan menganggap skor sebagai persamaan carian, bukan keyakinan jawapan. Backend boleh tidur, lambat atau memberikan padanan salah. Semak jawapan dengan sumber; `LoRA: ON` pada log ialah tetapan yang diminta, bukan pengesahan adapter dimuatkan.
 
+## Maklum balas jawapan (👍 / 👎)
+
+Pengguna boleh menandakan jawapan membantu atau tidak (dengan catatan pilihan). `POST /api/feedback` menyimpan rekod JSON (soalan, jawapan, tiga sumber teratas, tetapan, masa; tiada data peribahasa pengguna) ke:
+
+- **Google Sheet** melalui `FEEDBACK_WEBHOOK_URL` (URL web app Google Apps Script), dan/atau
+- **fail JSONL** `FEEDBACK_FILE` (lalai `./feedback/feedback.jsonl`; dalam Docker `/data/feedback.jsonl` pada volume `aksara-data`).
+
+Skrip Apps Script untuk Google Sheet (Extensions → Apps Script → Deploy → Web app, akses "Anyone"):
+
+```js
+function doPost(e) {
+  const r = JSON.parse(e.postData.contents);
+  SpreadsheetApp.getActiveSheet().appendRow([r.time, r.vote, r.question, r.answer, r.note, r.sources.join(' | '), r.topK, r.lora, r.extraction]);
+  return ContentService.createTextOutput('ok');
+}
+```
+
 ## Docker
 
 Dockerfile berperingkat dan Compose sudah disediakan. Pasang/jalankan Docker Desktop dahulu, kemudian:
