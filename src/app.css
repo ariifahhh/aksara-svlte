@@ -586,3 +586,19 @@ html[data-theme=gelap] .nav-shell.scrolled{box-shadow:0 10px 30px #0006}
 .seg button.on{background:var(--gold);color:#07172a;border-color:var(--gold);font-weight:600}
 .display-note{margin:12px 0 0;font-size:12px;line-height:1.5;color:var(--dim)}
 @media(max-width:600px){.display-menu{position:fixed;left:16px;right:16px;top:auto;bottom:16px;width:auto}}
+
+
+/* Tentang: baris senarai kiri selari dengan baris kotak status (subgrid) */
+@media(min-width:701px){
+  section.about{row-gap:0;grid-template-rows:auto}
+  section.about .about-main{margin-bottom:clamp(24px,3vw,44px)}
+  section.about .about-list{display:grid;grid-template-rows:subgrid;grid-row:2 / span 4;margin:0;padding:0;list-style:none}
+  section.about .status{display:grid;grid-template-rows:subgrid;grid-row:2 / span 7;align-self:start}
+  section.about .status dl{display:grid;grid-template-rows:subgrid;grid-row:2 / span 6;margin:0}
+  section.about .status-line{margin:0;align-self:center;padding-bottom:12px}
+  section.about .status dl>div{align-items:center}
+  section.about .about-list li{grid-template-columns:minmax(0,1fr);align-content:center;padding:14px 0;border-bottom:1px solid var(--rule)}
+  section.about .about-list li:first-child{padding-top:0}
+  section.about .about-head{align-content:end;padding:0 0 12px;font:600 12px/1 var(--sans, inherit);letter-spacing:.2em;text-transform:uppercase;color:var(--gold)}
+}
+@media(max-width:700px){section.about .about-list .about-head{display:none}}

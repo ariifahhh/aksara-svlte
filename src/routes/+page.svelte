@@ -73,12 +73,13 @@
   let acroActive = $state(0);
   let acroHold = $state(false);
   const tabs = ['answer', 'sources', 'saved', 'log'] as const;
+  /* Susunan sama dengan baris Model / Kaedah / Sumber dalam kotak status supaya selari. */
   const features = [
-    { icon: 'book', title: 'Korpus Warisan Melayu', text: 'Peribahasa, simpulan bahasa, pepatah dan pantun sebagai rujukan jawapan.' },
     { icon: 'model', title: 'Qwen + LoRA', text: 'Model bahasa terkini dengan adapter pilihan untuk jawapan Bahasa Melayu.' },
-    { icon: 'rag', title: 'Penjanaan Terimbuh Capaian (RAG)', text: 'Retrieval-Augmented Generation: carian maklumat menghubungkan soalan anda dengan petikan korpus sebelum jawapan dijana.' }
+    { icon: 'rag', title: 'Penjanaan Terimbuh Capaian (RAG)', text: 'Retrieval-Augmented Generation: carian maklumat menghubungkan soalan anda dengan petikan korpus sebelum jawapan dijana.' },
+    { icon: 'book', title: 'Korpus Warisan Melayu', text: 'Peribahasa, simpulan bahasa, pepatah dan pantun sebagai rujukan jawapan.' }
   ];
-  const navLinks = [['#utama', 'Utama'], ['#tentang', 'Tentang'], ['#akronim', 'Akronim'], ['#soalan-card', 'Contoh Soalan'], ['#koleksi', 'Koleksi']];
+  const navLinks = [['#utama', 'Utama'], ['#tentang', 'Tentang'], ['#akronim', 'Akronim'], ['#soalan-card', 'Tanya AKSARA'], ['#koleksi', 'Koleksi']];
   let navActive = $state(0);
   let navScrolled = $state(false);
   let navEl = $state<HTMLElement>();
@@ -171,17 +172,45 @@
   let micSupported = $state(false);
   let micNotice = $state('');
   let recognition: any;
-  function speak(key: string, text: string) {
+  const malayName = /yasmin|osman|amira|rizwan|aminah|melayu|malay/i;
+  /* Pilih suara terbaik: Melayu (ms) dahulu, lebih disukai suara "Natural/Online"; jika tiada, Indonesia (id) yang paling hampir. */
+  function pickVoice(voices: SpeechSynthesisVoice[]) {
+    const score = (v: SpeechSynthesisVoice) => {
+      const lang = v.lang.replace('_', '-').toLowerCase();
+      let n = 0;
+      if (lang.startsWith('ms') || malayName.test(v.name)) n += 100;
+      else if (lang.startsWith('id')) n += 50;
+      else return -1;
+      if (/natural|online/i.test(v.name)) n += 20;
+      if (/google/i.test(v.name)) n += 10;
+      if (/ms-my/.test(lang)) n += 5;
+      return n;
+    };
+    const best = voices.map(v => [v, score(v)] as const).filter(([, n]) => n > 0).sort((x, y) => y[1] - x[1])[0];
+    return best?.[0];
+  }
+  /* Bacaan lebih lancar: "1) ..." jadi "satu, ...", buang simbol yang dibaca pelik. */
+  const spoken = (text: string) => text
+    .replace(/\b(\d{1,2})\)\s*/g, (_, d) => `${['', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'lapan', 'sembilan', 'sepuluh'][+d] || d}, `)
+    .replace(/[“”"]/g, '').replace(/\s*;\s*/g, '. ').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+  async function loadVoices(synth: SpeechSynthesis) {
+    let voices = synth.getVoices();
+    if (voices.length) return voices;
+    await new Promise<void>(resolve => { const done = () => { synth.removeEventListener('voiceschanged', done); resolve(); }; synth.addEventListener('voiceschanged', done); setTimeout(done, 800); });
+    return synth.getVoices();
+  }
+  async function speak(key: string, text: string) {
     if (!('speechSynthesis' in window)) return;
     const synth = window.speechSynthesis;
     if (speakingKey === key) { synth.cancel(); speakingKey = ''; return; }
     synth.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    const voices = synth.getVoices();
-    const voice = voices.find(v => /^ms/i.test(v.lang)) ?? voices.find(v => /^id/i.test(v.lang));
-    utter.lang = voice?.lang ?? 'ms-MY'; if (voice) utter.voice = voice; utter.rate = 0.92;
+    speakingKey = key;
+    const voice = pickVoice(await loadVoices(synth));
+    if (speakingKey !== key) return;
+    const utter = new SpeechSynthesisUtterance(spoken(text));
+    utter.lang = voice?.lang ?? 'ms-MY'; if (voice) utter.voice = voice; utter.rate = 0.95;
     utter.onend = utter.onerror = () => { if (speakingKey === key) speakingKey = ''; };
-    speakingKey = key; synth.speak(utter);
+    synth.speak(utter);
   }
   function toggleMic() {
     const Rec = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
@@ -653,7 +682,7 @@
     <div class="page">
     <section class="about" id="tentang" data-reveal>
       <div class="about-main"><img class="about-mark" src="/aksara-mark.png" alt="Logo AKSARA" width="352" height="318" /><h2>Bahasa menghubungkan <em>kita dengan warisan.</em></h2><p>AKSARA membantu anda meneroka makna peribahasa dan simpulan bahasa Melayu melalui pencarian korpus dan jawapan AI.</p></div>
-      <ol class="about-list">{#each features as feature}<li><div><h3>{feature.title}</h3><p>{feature.text}</p></div></li>{/each}</ol>
+      <ol class="about-list"><li class="about-head" aria-hidden="true">Di sebalik AKSARA</li>{#each features as feature}<li><div><h3>{feature.title}</h3><p>{feature.text}</p></div></li>{/each}</ol>
       <div class="status" role="status" aria-live="polite">
         <p class="status-line"><i class:live={busy} class:bad={!!error}></i>{busy ? 'Sedang menyediakan jawapan…' : error ? 'Jawapan tidak dapat dijana' : result ? 'Jawapan tersedia' : 'Sedia menerima soalan'}</p>
         <dl><div><dt>Model</dt><dd>Qwen + LoRA</dd></div><div><dt>Kaedah</dt><dd>Penjanaan Terimbuh Capaian (RAG)<small class="en">Retrieval-Augmented Generation</small></dd></div><div><dt>Sumber</dt><dd>Korpus Warisan Melayu</dd></div>

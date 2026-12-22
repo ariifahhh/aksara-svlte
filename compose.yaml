@@ -5,7 +5,7 @@ services:
       args:
         AKSARA_ORIGIN: ${AKSARA_ORIGIN:-http://localhost:3000}
     ports:
-      - "3000:7860"
+      - "${AKSARA_PORT:-3000}:7860"
     environment:
       AKSARA_SPACE: Warisan2026/QA_Proverbs
       # FEEDBACK_WEBHOOK_URL: ${FEEDBACK_WEBHOOK_URL:-}
