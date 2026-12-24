@@ -7,7 +7,7 @@ services:
     ports:
       - "${AKSARA_PORT:-3000}:7860"
     environment:
-      AKSARA_SPACE: Warisan2026/QA_Proverbs
+      AKSARA_SPACE: ${AKSARA_SPACE:-Warisan2026/QA_Proverbs}
       # FEEDBACK_WEBHOOK_URL: ${FEEDBACK_WEBHOOK_URL:-}
     volumes:
       - aksara-data:/data

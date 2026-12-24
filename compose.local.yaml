@@ -1,0 +1,18 @@
+# Jalankan model secara setempat (tanpa Hugging Face semasa berjalan):
+#   docker compose -f compose.yaml -f compose.local.yaml up --build
+services:
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:7860/').status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 90s
+      retries: 5
+  aksara:
+    environment:
+      AKSARA_SPACE: http://backend:7860
+    depends_on:
+      backend:
+        condition: service_healthy

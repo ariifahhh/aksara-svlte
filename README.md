@@ -37,6 +37,18 @@ UI baharu tidak menjalankan Python, Qwen, FAISS atau model setempat. Ia mengguna
 
 Respons backend mempunyai lima nilai: soalan, konteks, jawapan, latensi, log model. Aplikasi mengekalkan susunan sumber dan menganggap skor sebagai persamaan carian, bukan keyakinan jawapan. Backend boleh tidur, lambat atau memberikan padanan salah. Semak jawapan dengan sumber; `LoRA: ON` pada log ialah tetapan yang diminta, bukan pengesahan adapter dimuatkan.
 
+## Model setempat (tanpa Hugging Face)
+
+Secara lalai AKSARA memanggil Space `Warisan2026/QA_Proverbs`. Untuk menjalankan model di komputer sendiri (Qwen2.5-1.5B + LoRA + retriever + FAISS, CPU sahaja):
+
+```bash
+docker compose -f compose.yaml -f compose.local.yaml up --build
+```
+
+Buka http://localhost:3000. Folder `backend/` ialah salinan `app.py` Space asal. Semasa `docker build`, fail model dimuat turun daripada Space HF awam dan Qwen (lebih kurang 3.5 GB) dan dimasukkan ke dalam imej, jadi selepas itu backend berjalan tanpa internet. Tiada fail model dalam Git. Perlu kira-kira 6 GB RAM kosong dan 8 GB ruang cakera. Imej pertama lambat dibina; permintaan pertama lambat sedikit kerana model dimuat ke RAM.
+
+Tanpa Docker: `cd backend && pip install -r requirements.txt` (dalam venv, Python 3.11), muat turun artifak ke `backend/artifacts`, jalankan `python app.py`, dan tetapkan `AKSARA_SPACE=http://127.0.0.1:7860` dalam `.env`. Backend lain juga boleh digunakan selagi ada titik akhir `/answer` yang menerima (soalan, top_k, ekstraksi, lora) dan memulangkan (soalan, konteks, jawapan, latensi, status).
+
 ## Maklum balas jawapan (👍 / 👎)
 
 Pengguna boleh menandakan jawapan membantu atau tidak (dengan catatan pilihan). `POST /api/feedback` menyimpan rekod JSON (soalan, jawapan, tiga sumber teratas, tetapan, masa; tiada data peribahasa pengguna) ke:

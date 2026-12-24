@@ -7,3 +7,5 @@ build
 .env.*
 *.log
 tests
+backend
+compose*.yaml
